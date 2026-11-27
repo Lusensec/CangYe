@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_dialog"
+    android:orientation="vertical"
+    android:padding="22dp">
+
+    <TextView
+        android:id="@+id/dialogTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="添加网页"
+        android:textColor="@color/text"
+        android:textSize="18sp"
+        android:textStyle="bold"/>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:text="网址"
+        android:textColor="@color/textDim"
+        android:textSize="12sp"/>
+
+    <EditText
+        android:id="@+id/inputUrl"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_input"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:hint="https://example.com"
+        android:textColorHint="@color/textDim"
+        android:textColor="@color/text"
+        android:textSize="14sp"
+        android:inputType="textUri"
+        android:maxLines="1"/>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="标题（留空自动获取）"
+        android:textColor="@color/textDim"
+        android:textSize="12sp"/>
+
+    <EditText
+        android:id="@+id/inputTitle"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_input"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:hint="例如：少数派"
+        android:textColorHint="@color/textDim"
+        android:textColor="@color/text"
+        android:textSize="14sp"
+        android:inputType="text"
+        android:maxLines="1"/>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="分组（留空为未分组）"
+        android:textColor="@color/textDim"
+        android:textSize="12sp"/>
+
+    <EditText
+        android:id="@+id/inputGroup"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_input"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:hint="例如：阅读、工具、工作"
+        android:textColorHint="@color/textDim"
+        android:textColor="@color/text"
+        android:textSize="14sp"
+        android:inputType="text"
+        android:maxLines="1"/>
+</LinearLayout>

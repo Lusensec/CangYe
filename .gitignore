@@ -1,0 +1,20 @@
+# 构建产物
+build/
+dist/
+*.apk
+*.idsig
+
+# 签名证书（含私钥，绝不入库）
+keystore/
+*.jks
+*.keystore
+
+# 编辑器 / 本机配置
+.idea/
+*.iml
+local.properties
+.DS_Store
+Thumbs.db
+
+# 私有笔记
+.workbuddy/
