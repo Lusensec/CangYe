@@ -39,7 +39,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:paddingBottom="5dp"
-                    android:text="v0.1.0"
+                    android:text="v"
                     android:textColor="@color/textDim"
                     android:textSize="11sp"/>
             </LinearLayout>
@@ -92,30 +92,14 @@
             </LinearLayout>
         </LinearLayout>
 
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:paddingStart="20dp"
-            android:paddingEnd="20dp"
-            android:scrollbars="none"
-            android:clipToPadding="false">
-
-            <LinearLayout
-                android:id="@+id/chipRow"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"/>
-        </HorizontalScrollView>
-
         <ListView
             android:id="@+id/list"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:layout_marginTop="10dp"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
+            android:layout_marginTop="8dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:paddingBottom="110dp"
             android:clipToPadding="false"
             android:divider="@null"

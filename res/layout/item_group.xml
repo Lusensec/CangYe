@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/groupRow"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@android:color/transparent"
+    android:foreground="?android:attr/selectableItemBackground"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingStart="10dp"
+    android:paddingEnd="2dp"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp">
+
+    <ImageView
+        android:id="@+id/groupIcon"
+        android:layout_width="27dp"
+        android:layout_height="27dp"
+        android:src="@drawable/ic_folder"
+        android:tint="@color/textDim"
+        android:scaleType="centerInside"
+        android:contentDescription="分组"/>
+
+    <TextView
+        android:id="@+id/groupName"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:layout_marginStart="13dp"
+        android:textColor="@color/text"
+        android:textSize="17sp"
+        android:maxLines="1"
+        android:ellipsize="end"/>
+
+    <TextView
+        android:id="@+id/groupCount"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:textColor="@color/textDim"
+        android:textSize="12sp"/>
+
+    <ImageButton
+        android:id="@+id/groupMore"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_marginStart="4dp"
+        android:background="@android:color/transparent"
+        android:src="@drawable/ic_more_vert"
+        android:tint="@color/textDim"
+        android:scaleType="centerInside"
+        android:padding="7dp"
+        android:contentDescription="分组菜单"/>
+
+    <ImageButton
+        android:id="@+id/groupEdit"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:background="@android:color/transparent"
+        android:src="@drawable/ic_edit_square"
+        android:tint="@color/textDim"
+        android:scaleType="centerInside"
+        android:padding="7dp"
+        android:contentDescription="重命名分组"/>
+</LinearLayout>

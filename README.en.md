@@ -17,7 +17,9 @@ Daily reports, docs, tutorials, dashboards, admin panels — you open them every
 ## Features
 
 - **Save pages** — paste a URL; the page title and favicon are fetched automatically
-- **Groups & filtering** — custom groups (Reading / Tools / Work …), live filtering by title, URL or group
+- **Folder-style groups** — each group is a collapsible folder showing its item count; children are indented. Drop a link on a folder header to move it into that group
+- **Group management** — create / rename (pencil on the header) / delete (links fall back to "Ungrouped", nothing is lost); the `⋮` menu can expand or collapse everything
+- **Filtering** — live search across title, URL and group; matching groups auto-expand
 - **Drag to reorder** — long-press a card and drag; the target slot highlights, with haptic feedback on drop and edge auto-scroll. `⋮` menu also has move up / move down
 - **Immersive browsing** — tap a card to open the page with no address bar; the back key walks the history, and one more press returns to the list
 - **Local only** — data lives in the app's private directory; no account, no upload, no telemetry
@@ -80,15 +82,15 @@ Pipeline: `aapt2 compile` → `aapt2 link` → `javac` → `d8` → inject `clas
 ```
 AndroidManifest.xml
 res/
-  layout/          home, list item, web view, edit dialog
+  layout/          home, group header, list item, web view, edit dialog
   drawable/        backgrounds, icons, adaptive launcher icon
   values/          light palette, strings, light theme
   values-night/    dark palette and dark theme (same names, resolved via uiMode)
 java/com/webnest/app/
-  MainActivity.java   home: card list / group chips / search / drag reorder / import & export
+  MainActivity.java   home: folder groups / expand-collapse / search / drag reorder / group ops / import-export
   WebActivity.java    web view: no address bar, progress bar, back-key handling
-  LinkStore.java      local JSON store (atomic write via tmp + rename)
-  LinkAdapter.java    list adapter with async icon loading
+  LinkStore.java      local JSON store: links + ordered groups (atomic write via tmp + rename)
+  LinkAdapter.java    two-type row adapter: group header (folder icon / count / rename) and link row
   IconLoader.java     favicon loader, in-memory LRU + disk cache
   Util.java           URL normalization, title fetching, clipboard, external intents
   ThemeHelper.java    appearance modes: preference, uiMode override, status-bar icon polarity
