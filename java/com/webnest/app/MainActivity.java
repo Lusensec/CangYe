@@ -3,6 +3,8 @@ package com.webnest.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.Context;
+import android.content.res.Configuration;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -49,6 +51,7 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
     private static final int MM_EXPORT = 21;
     private static final int MM_IMPORT = 22;
     private static final int MM_ABOUT = 23;
+    private static final int MM_THEME = 24;
 
     private LinkStore store;
     private LinkAdapter adapter;
@@ -63,11 +66,24 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
     private String currentGroup = null;
     private View dragSourceView;
     private View hoverView;
+    private int lastNightMode;
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        // 强制浅色/深色时覆写 uiMode，values-night 限定符才会按用户选择生效
+        super.attachBaseContext(ThemeHelper.wrap(newBase));
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // 系统在 attachBaseContext 之后才应用清单主题，此时资源已带覆写后的 uiMode；
+        // 这里再显式设一次作为兜底（与清单同 id，通常是空操作）
+        setTheme(R.style.AppTheme);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        ThemeHelper.applySystemBars(this);
+        lastNightMode = getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
         store = LinkStore.get(this);
 
         list = (ListView) findViewById(R.id.list);
@@ -117,9 +133,46 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
             }
         });
 
+        if (savedInstanceState != null) {
+            currentGroup = savedInstanceState.getString("group");
+            CharSequence q = savedInstanceState.getCharSequence("q");
+            if (q != null && q.length() > 0) {
+                search.setText(q);
+                search.setSelection(search.getText().length());
+            }
+        }
+
+        if (savedInstanceState != null) {
+            currentGroup = savedInstanceState.getString("group");
+            CharSequence q = savedInstanceState.getCharSequence("q");
+            if (q != null && q.length() > 0) {
+                search.setText(q);
+                search.setSelection(search.getText().length());
+            }
+        }
+
         refreshChips();
         refresh();
         firstRunTip();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString("group", currentGroup);
+        outState.putCharSequence("q", search == null ? "" : search.getText().toString());
+    }
+
+    /** 跟随系统模式下，系统切换深浅色时重建界面；强制模式下忽略。 */
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (!ThemeHelper.SYSTEM.equals(ThemeHelper.mode(this))) return;
+        int night = newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        if (night != lastNightMode) {
+            lastNightMode = night;
+            recreate();
+        }
     }
 
     @Override
@@ -169,7 +222,7 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
         chip.setTextSize(13);
         chip.setPadding(dp(14), dp(7), dp(14), dp(7));
         chip.setBackgroundResource(selected ? R.drawable.bg_chip_on : R.drawable.bg_chip_off);
-        chip.setTextColor(selected ? 0xFF4C8DFF : 0xFF8992A3);
+        chip.setTextColor(selected ? getColor(R.color.accent) : getColor(R.color.textDim));
         chip.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -410,7 +463,8 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
         PopupMenu pm = new PopupMenu(this, anchor);
         pm.getMenu().add(0, MM_EXPORT, 0, "导出备份（JSON）");
         pm.getMenu().add(0, MM_IMPORT, 1, "导入备份（JSON）");
-        pm.getMenu().add(0, MM_ABOUT, 2, "使用说明");
+        pm.getMenu().add(0, MM_THEME, 2, "外观主题");
+        pm.getMenu().add(0, MM_ABOUT, 3, "使用说明");
         pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem item) {
@@ -421,6 +475,9 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
                     case MM_IMPORT:
                         doImport();
                         return true;
+                    case MM_THEME:
+                        showThemeDialog();
+                        return true;
                     case MM_ABOUT:
                         showAbout();
                         return true;
@@ -430,6 +487,25 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
             }
         });
         pm.show();
+    }
+
+    private void showThemeDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("外观主题")
+                .setSingleChoiceItems(ThemeHelper.LABELS,
+                        ThemeHelper.indexOf(ThemeHelper.mode(this)),
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                String mode = ThemeHelper.valueAt(which);
+                                dialog.dismiss();
+                                if (mode.equals(ThemeHelper.mode(MainActivity.this))) return;
+                                ThemeHelper.setMode(MainActivity.this, mode);
+                                recreate();
+                            }
+                        })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void showAbout() {

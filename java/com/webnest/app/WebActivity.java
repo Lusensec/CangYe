@@ -1,7 +1,9 @@
 package com.webnest.app;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.MenuItem;
@@ -28,11 +30,23 @@ public class WebActivity extends Activity {
     private ProgressBar progress;
     private TextView title;
     private String url = "";
+    private int lastNightMode;
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(ThemeHelper.wrap(newBase));
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // 系统在 attachBaseContext 之后才应用清单主题，此时资源已带覆写后的 uiMode；
+        // 这里再显式设一次作为兜底（与清单同 id，通常是空操作）
+        setTheme(R.style.AppTheme);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_web);
+        ThemeHelper.applySystemBars(this);
+        lastNightMode = getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
 
         url = getIntent().getStringExtra("url");
         if (url == null || url.isEmpty()) {
@@ -63,6 +77,8 @@ public class WebActivity extends Activity {
         if (ua != null && ua.contains("; wv")) {
             s.setUserAgentString(ua.replace("; wv", ""));
         }
+
+        web.setBackgroundColor(getColor(R.color.bg));
 
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
@@ -160,6 +176,17 @@ public class WebActivity extends Activity {
             }
         });
         pm.show();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (!ThemeHelper.SYSTEM.equals(ThemeHelper.mode(this))) return;
+        int night = newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        if (night != lastNightMode) {
+            lastNightMode = night;
+            recreate();
+        }
     }
 
     @Override

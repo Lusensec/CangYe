@@ -24,7 +24,32 @@
 - **沉浸浏览**：点卡片直接进网页，无地址栏；返回键逐级后退，连点回到列表
 - **纯本地**：数据存在 App 私有目录，不联网上传、不需要账号
 - **导入导出**：一键导出 JSON 备份，换手机靠它迁移
-- **深色界面**：默认深色，晚上看不刺眼
+- **三档外观**：跟随系统 / 强制浅色 / 强制深色，`⋮` 菜单里随时切换，切完立即生效
+
+## 外观主题
+
+`⋮` → **外观主题**，三档可选：
+
+| 模式 | 行为 |
+| --- | --- |
+| 跟随系统 | 默认。系统开深色就深色，系统切换时界面即时重建 |
+| 浅色 | 无论系统设置，始终浅色（状态栏 / 导航栏图标自动转深色） |
+| 深色 | 无论系统设置，始终深色 |
+
+实现上没有引入 AndroidX，也没有一处 `if (isDark)` 分支：颜色与样式分别定义在 `res/values/`（浅色）和 `res/values-night/`（深色），强制模式通过 `createConfigurationContext()` 覆写 `uiMode`，让系统资源匹配机制自己去挑对应那套。
+
+## 技术栈
+
+**零 UI 框架**——这是刻意选择，不是省事：
+
+| 层面 | 用了什么 | 没用什么 |
+| --- | --- | --- |
+| 语言 | Java 8（`-source 8 -target 8`） | Kotlin |
+| UI | Android Framework 原生控件（`ListView` / `BaseAdapter` / `PopupMenu` / `AlertDialog` / `WebView`） | AndroidX、Jetpack、Material Components、Compose |
+| 构建 | 自写 `build.py` 编排 `aapt2` → `javac` → `d8` → `zipalign` → `apksigner` | Gradle、AGP |
+| 依赖 | 无（0 个第三方库，无网络依赖下载） | Retrofit / Glide / Room / Gson… |
+
+这么做的收益很直接：**APK 54 KB**、冷启动只加载自己那 8 个类、没有 AAR 依赖解析也没有 Gradle 守护进程，改一行代码到出包只要约 10 秒。代价是要自己处理那些「框架帮你做了」的事——图标异步加载与内存/磁盘缓存、JSON 持久化与原子写入、列表拖拽排序（没有 `ItemTouchHelper` 就得手接 `DragEvent`）、以及现在的三档主题切换。
 
 ## 安装
 
@@ -59,7 +84,8 @@ AndroidManifest.xml
 res/
   layout/          首页、列表项、浏览页、编辑弹窗
   drawable/        背景、图标、自适应启动图标
-  values/          颜色、字符串、主题
+  values/          浅色色板、字符串、浅色主题
+  values-night/    深色色板与深色主题（同名资源，按 uiMode 自动切换）
 java/com/webnest/app/
   MainActivity.java   首页：卡片列表 / 分组 chips / 搜索 / 拖拽排序 / 导入导出
   WebActivity.java    浏览页：无地址栏 WebView、进度条、返回键接管
@@ -67,6 +93,7 @@ java/com/webnest/app/
   LinkAdapter.java    列表适配器（图标异步加载 + 复用）
   IconLoader.java     favicon 异步加载，内存 LRU + 磁盘缓存
   Util.java           URL 归一化、标题抓取、favicon、剪贴板、外链
+  ThemeHelper.java    三档外观模式：偏好读写 + uiMode 覆写 + 状态栏图标明暗
 build.py              构建脚本（工具链自动探测）
 ```
 

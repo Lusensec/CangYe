@@ -2,7 +2,7 @@
 
 > A "bookmarks-only" Android browser. No address bar, no search box — just the pages you saved.
 
-简体中文 | [English](README.en.md)
+[简体中文](README.md) | English
 
 <p align="center">
   <img src="docs/icon-preview.png" width="120" alt="CangYe icon" onerror="this.style.display='none'">
@@ -22,7 +22,32 @@ Daily reports, docs, tutorials, dashboards, admin panels — you open them every
 - **Immersive browsing** — tap a card to open the page with no address bar; the back key walks the history, and one more press returns to the list
 - **Local only** — data lives in the app's private directory; no account, no upload, no telemetry
 - **Import / export** — one-tap JSON backup for migrating to a new phone
-- **Dark UI** — dark by default
+- **Three appearance modes** — follow system / force light / force dark, switchable from the `⋮` menu with instant effect
+
+## Appearance
+
+`⋮` → **Appearance**, three modes:
+
+| Mode | Behaviour |
+| --- | --- |
+| Follow system | Default. Matches the system setting and rebuilds instantly when it changes |
+| Light | Always light, regardless of system (status/navigation bar icons turn dark automatically) |
+| Dark | Always dark, regardless of system |
+
+No AndroidX here either, and not a single `if (isDark)` in the UI code: colours and styles live in `res/values/` (light) and `res/values-night/` (dark), and forced modes override `uiMode` through `createConfigurationContext()`, letting Android's resource matcher pick the right palette.
+
+## Tech stack
+
+**No UI framework — deliberately.**
+
+| Layer | Used | Not used |
+| --- | --- | --- |
+| Language | Java 8 (`-source 8 -target 8`) | Kotlin |
+| UI | Framework widgets (`ListView` / `BaseAdapter` / `PopupMenu` / `AlertDialog` / `WebView`) | AndroidX, Jetpack, Material Components, Compose |
+| Build | `build.py` driving `aapt2` → `javac` → `d8` → `zipalign` → `apksigner` | Gradle, AGP |
+| Dependencies | none (0 third-party libraries, no dependency download) | Retrofit / Glide / Room / Gson … |
+
+The payoff: a **54 KB** APK, no AAR resolution, no Gradle daemon, and ~10 s from edit to signed APK. The cost is hand-rolling what a framework would normally give you — async icon loading with memory/disk caches, atomic JSON persistence, drag-to-reorder without `ItemTouchHelper`, and now the three-mode theming.
 
 ## Install
 
@@ -57,7 +82,8 @@ AndroidManifest.xml
 res/
   layout/          home, list item, web view, edit dialog
   drawable/        backgrounds, icons, adaptive launcher icon
-  values/          colors, strings, theme
+  values/          light palette, strings, light theme
+  values-night/    dark palette and dark theme (same names, resolved via uiMode)
 java/com/webnest/app/
   MainActivity.java   home: card list / group chips / search / drag reorder / import & export
   WebActivity.java    web view: no address bar, progress bar, back-key handling
@@ -65,6 +91,7 @@ java/com/webnest/app/
   LinkAdapter.java    list adapter with async icon loading
   IconLoader.java     favicon loader, in-memory LRU + disk cache
   Util.java           URL normalization, title fetching, clipboard, external intents
+  ThemeHelper.java    appearance modes: preference, uiMode override, status-bar icon polarity
 build.py              dependency-free build script
 tools/make_icon.py    renders the 512px icon preview PNG used in this README
 ```

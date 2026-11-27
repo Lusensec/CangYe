@@ -136,7 +136,7 @@
             android:layout_width="56dp"
             android:layout_height="56dp"
             android:src="@drawable/ic_bookmark"
-            android:tint="@color/stroke"
+            android:tint="@color/mutedIcon"
             android:contentDescription="空"/>
 
         <TextView

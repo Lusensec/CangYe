@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 浅色主题（默认）。深色版本见 res/values-night/styles.xml -->
 <resources>
-    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorPrimary">@color/accent</item>
         <item name="android:colorPrimaryDark">@color/bg</item>
         <item name="android:colorAccent">@color/accent</item>
@@ -10,5 +11,6 @@
         <item name="android:textColorPrimary">@color/text</item>
         <item name="android:textColorSecondary">@color/textDim</item>
         <item name="android:textColorHint">@color/textDim</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

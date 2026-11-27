@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 浅色主题（默认）。深色见 res/values-night/colors.xml -->
 <resources>
-    <color name="bg">#0E1116</color>
-    <color name="surface">#171A1F</color>
-    <color name="surface2">#1C212B</color>
-    <color name="stroke">#232936</color>
-    <color name="accent">#4C8DFF</color>
-    <color name="accent2">#6AA8FF</color>
-    <color name="accentSoft">#1B2C4D</color>
-    <color name="text">#E9ECF1</color>
-    <color name="textDim">#8992A3</color>
-    <color name="danger">#FF6B6B</color>
+    <color name="bg">#F4F5F7</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface2">#EFF1F5</color>
+    <color name="stroke">#E2E5EB</color>
+    <color name="accent">#2F6FE4</color>
+    <color name="accent2">#5C93FF</color>
+    <color name="accentSoft">#E7EEFF</color>
+    <color name="text">#151A21</color>
+    <color name="textDim">#6D7684</color>
+    <color name="danger">#D93B3B</color>
+    <color name="mutedIcon">#C3CAD6</color>
     <color name="transparent">#00000000</color>
 </resources>
