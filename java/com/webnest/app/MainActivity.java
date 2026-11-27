@@ -2,15 +2,20 @@ package com.webnest.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.DragEvent;
 import android.view.HapticFeedbackConstants;
@@ -45,6 +50,7 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
 
     private static final int REQ_EXPORT = 1001;
     private static final int REQ_IMPORT = 1002;
+    private static final int REQ_STORAGE = 1003;
 
     private static final int MI_OPEN = 11;
     private static final int MI_EDIT = 12;
@@ -62,6 +68,7 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
     private static final int MM_NEW_GROUP = 25;
     private static final int MM_EXPAND_ALL = 26;
     private static final int MM_COLLAPSE_ALL = 27;
+    private static final int MM_UPDATE = 28;
 
     private static final int GM_RENAME = 41;
     private static final int GM_ADD_LINK = 42;
@@ -91,6 +98,13 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
     private int lastNightMode;
     private String pendingScrollId;
     private String pendingScrollGroup;
+
+    /** 更新：检查中标记、等权限的 release、当前下载 id、下载完待安装的 id。 */
+    private boolean checkingUpdate;
+    private Updater.Release pendingRelease;
+    private long pendingDownloadId = -1;
+    private long lastDownloadId = -1;
+    private BroadcastReceiver downloadReceiver;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -167,6 +181,7 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
 
         refresh();
         firstRunTip();
+        registerDownloadReceiver();
     }
 
     @Override
@@ -191,15 +206,38 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
     protected void onResume() {
         super.onResume();
         refresh();
+        // 从「允许安装未知应用」设置页回来时，接着装刚才下载好的包
+        if (lastDownloadId >= 0 && Updater.canInstall(this)) {
+            final long id = lastDownloadId;
+            lastDownloadId = -1;
+            promptInstall(id);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (downloadReceiver != null) {
+            try {
+                unregisterReceiver(downloadReceiver);
+            } catch (Exception ignored) {
+            }
+            downloadReceiver = null;
+        }
+        super.onDestroy();
     }
 
     private void showVersion() {
         TextView versionView = (TextView) findViewById(R.id.version);
         if (versionView == null) return;
+        String vn = localVersionName();
+        if (!vn.isEmpty()) versionView.setText("v" + vn);
+    }
+
+    private String localVersionName() {
         try {
-            String vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-            versionView.setText("v" + vn);
-        } catch (Exception ignored) {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "";
         }
     }
 
@@ -809,7 +847,8 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
         pm.getMenu().add(0, MM_EXPORT, 3, "导出备份（JSON）");
         pm.getMenu().add(0, MM_IMPORT, 4, "导入备份（JSON）");
         pm.getMenu().add(0, MM_THEME, 5, "外观主题");
-        pm.getMenu().add(0, MM_ABOUT, 6, "使用说明");
+        pm.getMenu().add(0, MM_UPDATE, 6, "检查更新");
+        pm.getMenu().add(0, MM_ABOUT, 7, "使用说明");
         pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem item) {
@@ -836,6 +875,9 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
                         return true;
                     case MM_THEME:
                         showThemeDialog();
+                        return true;
+                    case MM_UPDATE:
+                        checkUpdate();
                         return true;
                     case MM_ABOUT:
                         showAbout();
@@ -867,6 +909,168 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
                 .show();
     }
 
+    // ---------------- 检查更新 ----------------
+
+    private void registerDownloadReceiver() {
+        downloadReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null
+                        || !DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) {
+                    return;
+                }
+                long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                if (id < 0 || id != pendingDownloadId) return;
+                pendingDownloadId = -1;
+                onDownloadFinished(id);
+            }
+        };
+        IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(downloadReceiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(downloadReceiver, filter);
+            }
+        } catch (Exception e) {
+            downloadReceiver = null;
+        }
+    }
+
+    private void checkUpdate() {
+        if (checkingUpdate) return;
+        checkingUpdate = true;
+        Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show();
+        Updater.check(new Updater.Callback() {
+            @Override
+            public void onResult(Updater.Release release, String error) {
+                checkingUpdate = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (error != null) {
+                    showUpdateError(error);
+                    return;
+                }
+                String local = localVersionName();
+                boolean newer = Updater.isNewer(release.version, Updater.parseVersion(local));
+                showUpdateDialog(release, local, newer);
+            }
+        });
+    }
+
+    private void showUpdateDialog(final Updater.Release rel, String localName, boolean newer) {
+        StringBuilder msg = new StringBuilder();
+        msg.append("当前版本 v").append(localName)
+                .append("　→　最新版本 v").append(rel.versionText);
+        if (rel.apkSize > 0) msg.append("（").append(Updater.sizeText(rel.apkSize)).append("）");
+        msg.append("\n\n");
+        String notes = Updater.plainNotes(rel.notes);
+        msg.append(notes.isEmpty() ? "这次发布没有写更新说明。" : notes);
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this);
+        b.setTitle(newer ? "发现新版本 v" + rel.versionText : "已是最新版本");
+        b.setMessage(msg.toString());
+        b.setNegativeButton("关闭", null);
+        if (rel.apkUrl != null) {
+            b.setPositiveButton(newer ? "下载并安装" : "重新下载此版本",
+                    new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            startDownload(rel);
+                        }
+                    });
+        }
+        b.show();
+    }
+
+    private void showUpdateError(String error) {
+        new AlertDialog.Builder(this)
+                .setTitle("检查更新失败")
+                .setMessage(error + "\n\n可以在浏览器里打开 Release 页面手动下载 APK。")
+                .setNegativeButton("关闭", null)
+                .setPositiveButton("用浏览器打开", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        Util.openExternal(MainActivity.this, Updater.releasesPage());
+                    }
+                })
+                .show();
+    }
+
+    private void startDownload(Updater.Release rel) {
+        if (rel == null || rel.apkUrl == null) return;
+        // Android 10 起 DownloadManager 写公共「下载」目录不需要权限，9 及以下要
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            pendingRelease = rel;
+            requestPermissions(
+                    new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE);
+            return;
+        }
+        enqueueDownload(rel);
+    }
+
+    private void enqueueDownload(Updater.Release rel) {
+        long id = Updater.download(this, rel);
+        if (id < 0) {
+            Toast.makeText(this, "无法启动下载，请稍后再试", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        pendingDownloadId = id;
+        Toast.makeText(this, "已开始下载，完成后会提示安装", Toast.LENGTH_LONG).show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_STORAGE) return;
+        Updater.Release rel = pendingRelease;
+        pendingRelease = null;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            if (rel != null) enqueueDownload(rel);
+        } else {
+            Toast.makeText(this, "没有存储权限，安装包无法保存", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void onDownloadFinished(final long id) {
+        if (!Updater.canInstall(this)) {
+            lastDownloadId = id;
+            new AlertDialog.Builder(this)
+                    .setTitle("下载完成")
+                    .setMessage("还要允许「藏页」安装应用，才能完成这次更新。")
+                    .setNegativeButton("稍后", null)
+                    .setPositiveButton("去设置", new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            Updater.openInstallSettings(MainActivity.this);
+                        }
+                    })
+                    .show();
+            return;
+        }
+        promptInstall(id);
+    }
+
+    private void promptInstall(final long id) {
+        new AlertDialog.Builder(this)
+                .setTitle("下载完成")
+                .setMessage("安装包已保存到「下载」目录，现在安装新版本吗？")
+                .setNegativeButton("稍后", null)
+                .setPositiveButton("立即安装", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (!Updater.install(MainActivity.this, id)) {
+                            Toast.makeText(MainActivity.this,
+                                    "无法调起安装器，请到「下载」目录手动安装",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    }
+                })
+                .show();
+    }
+
     private void showAbout() {
         AlertDialog.Builder b = new AlertDialog.Builder(this);
         b.setTitle("藏页 · 使用说明");
@@ -875,7 +1079,8 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
                 + "3. 长按网页拖动可调整顺序；拖到文件夹标题上，直接移入该分组\n"
                 + "4. 文件夹右侧 ⋮ 可重命名 / 删除分组 / 新建网页；铅笔图标直接重命名\n"
                 + "5. 右上角菜单可新建分组、全部展开收起、切换外观、导出 JSON 备份\n"
-                + "6. 所有数据只保存在本机，不联网上传");
+                + "6. 菜单里的「检查更新」会去 GitHub 拉最新版本，可直接下载并安装，装完收藏和分组都还在\n"
+                + "7. 所有数据只保存在本机，不联网上传");
         b.setPositiveButton("知道了", null);
         b.show();
     }

@@ -28,6 +28,7 @@
 - **纯本地**：数据存在 App 私有目录，不联网上传、不需要账号
 - **导入导出**：一键导出 JSON 备份，换手机靠它迁移
 - **三档外观**：跟随系统 / 强制浅色 / 强制深色，`⋮` 菜单里随时切换，切完立即生效
+- **应用内更新**：`⋮` → 检查更新，App 自己去 GitHub 读最新 Release，一键下载并调起系统安装器；覆盖安装后收藏与分组顺序都还在
 
 ## 外观主题
 
@@ -52,14 +53,14 @@
 | 构建 | 自写 `build.py` 编排 `aapt2` → `javac` → `d8` → `zipalign` → `apksigner` | Gradle、AGP |
 | 依赖 | 无（0 个第三方库，无网络依赖下载） | Retrofit / Glide / Room / Gson… |
 
-这么做的收益很直接：**APK 66 KB**、冷启动只加载自己那 8 个类、没有 AAR 依赖解析也没有 Gradle 守护进程，改一行代码到出包只要约 10 秒。代价是要自己处理那些「框架帮你做了」的事——图标异步加载与内存/磁盘缓存、JSON 持久化与原子写入、列表拖拽排序（没有 `ItemTouchHelper` 就得手接 `DragEvent`，还得自己区分「拖网页」和「拖分组」）、以及现在的三档主题切换。
+这么做的收益很直接：**APK 70 KB**、冷启动只加载自己那 9 个类、没有 AAR 依赖解析也没有 Gradle 守护进程，改一行代码到出包只要约 10 秒。代价是要自己处理那些「框架帮你做了」的事——图标异步加载与内存/磁盘缓存、JSON 持久化与原子写入、列表拖拽排序（没有 `ItemTouchHelper` 就得手接 `DragEvent`，还得自己区分「拖网页」和「拖分组」）、三档主题切换，以及应用内更新（自己解析 Release、自己接 `DownloadManager`，因为连 AndroidX 的 `FileProvider` 都没有）。
 
 ## 安装
 
 前往 [Releases](https://github.com/Lusensec/CangYe/releases) 下载最新的 `CangYe-vX.Y.Z.apk`，在手机上允许「安装未知来源应用」即可。
 
 - 最低支持 Android 8.0（API 26）
-- 体积约 66 KB，无第三方依赖、无广告、无统计上报
+- 体积约 70 KB，无第三方依赖、无广告、无统计上报
 
 ## 自行构建
 
@@ -97,12 +98,15 @@ java/com/webnest/app/
   IconLoader.java     favicon 异步加载，内存 LRU + 磁盘缓存
   Util.java           URL 归一化、标题抓取、favicon、剪贴板、外链
   ThemeHelper.java    三档外观模式：偏好读写 + uiMode 覆写 + 状态栏图标明暗
+  Updater.java        检查更新：读 GitHub Release、版本比较、DownloadManager 下载与调起安装器
 build.py              构建脚本（工具链自动探测）
 ```
 
 ## 数据与隐私
 
-所有收藏（网页 + 分组顺序）保存在 App 私有目录的 `webnest_links.json`，不需要账号、不上传。唯一的网络请求是：添加网页时抓取你指定的那个站点的标题与 favicon。
+所有收藏（网页 + 分组顺序）保存在 App 私有目录的 `webnest_links.json`，不需要账号、不上传。网络请求只有两处：添加网页时抓取你指定的那个站点的标题与 favicon；以及你在菜单里点「检查更新」时向 GitHub 查询最新 Release——只在点击时发生，不会后台自动联网。
+
+更新走的是 GitHub 公开接口（`api.github.com/repos/Lusensec/CangYe/releases/latest`，只读、无需 token），下载交给系统 `DownloadManager` 写进公共「下载」目录，再由系统安装器完成覆盖安装。APK 用同一份证书签名，否则安装器会拒绝升级。
 
 ## 版本
 

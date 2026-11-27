@@ -26,6 +26,7 @@ Daily reports, docs, tutorials, dashboards, admin panels — you open them every
 - **Local only** — data lives in the app's private directory; no account, no upload, no telemetry
 - **Import / export** — one-tap JSON backup for migrating to a new phone
 - **Three appearance modes** — follow system / force light / force dark, switchable from the `⋮` menu with instant effect
+- **In-app updates** — `⋮` → Check for updates: the app reads the latest GitHub Release itself, downloads the APK and hands it to the system installer. Installing over the old version keeps every saved page and group order
 
 ## Appearance
 
@@ -50,14 +51,14 @@ No AndroidX here either, and not a single `if (isDark)` in the UI code: colours 
 | Build | `build.py` driving `aapt2` → `javac` → `d8` → `zipalign` → `apksigner` | Gradle, AGP |
 | Dependencies | none (0 third-party libraries, no dependency download) | Retrofit / Glide / Room / Gson … |
 
-The payoff: a **66 KB** APK, no AAR resolution, no Gradle daemon, and ~10 s from edit to signed APK. The cost is hand-rolling what a framework would normally give you — async icon loading with memory/disk caches, atomic JSON persistence, drag-to-reorder without `ItemTouchHelper` (including telling a link drag from a group drag), and the three-mode theming.
+The payoff: a **70 KB** APK, no AAR resolution, no Gradle daemon, and ~10 s from edit to signed APK. The cost is hand-rolling what a framework would normally give you — async icon loading with memory/disk caches, atomic JSON persistence, drag-to-reorder without `ItemTouchHelper` (including telling a link drag from a group drag), three-mode theming, and in-app updates (parse the Release yourself and wire up `DownloadManager`, since there isn't even AndroidX's `FileProvider` here).
 
 ## Install
 
 Download the latest `CangYe-vX.Y.Z.apk` from [Releases](https://github.com/Lusensec/CangYe/releases) and allow "install from unknown sources" on your phone.
 
 - Android 8.0 (API 26) or newer
-- ~66 KB, zero third-party dependencies, no ads, no analytics
+- ~70 KB, zero third-party dependencies, no ads, no analytics
 
 ## Build from source
 
@@ -95,13 +96,16 @@ java/com/webnest/app/
   IconLoader.java     favicon loader, in-memory LRU + disk cache
   Util.java           URL normalization, title fetching, clipboard, external intents
   ThemeHelper.java    appearance modes: preference, uiMode override, status-bar icon polarity
+  Updater.java        update check: read the GitHub Release, compare versions, DownloadManager, installer hand-off
 build.py              dependency-free build script
 tools/make_icon.py    renders the 512px icon preview PNG used in this README
 ```
 
 ## Data & privacy
 
-All saved pages live in `webnest_links.json` inside the app's private storage. No account, nothing uploaded. The only network requests are fetching the title and favicon of the site you just added.
+All saved pages live in `webnest_links.json` inside the app's private storage. No account, nothing uploaded. There are only two network calls: fetching the title and favicon of the site you just added, and querying GitHub for the latest Release when you tap "Check for updates" — nothing happens in the background.
+
+Updates use GitHub's public API (`api.github.com/repos/Lusensec/CangYe/releases/latest`, read-only, no token). The download goes through the system `DownloadManager` into the public Downloads folder, then the system installer performs the in-place upgrade. The APK must be signed with the same certificate, otherwise the installer refuses the upgrade.
 
 ## Versioning
 
