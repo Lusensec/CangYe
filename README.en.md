@@ -21,7 +21,8 @@ Daily reports, docs, tutorials, dashboards, admin panels — you open them every
 - **Group management** — create / rename (pencil on the header) / delete (links fall back to "Ungrouped", nothing is lost); the `⋮` menu can expand or collapse everything
 - **Filtering** — live search across title, URL and group; matching groups auto-expand
 - **Drag to reorder** — long-press a card and drag; the target slot highlights, with haptic feedback on drop and edge auto-scroll. `⋮` menu also has move up / move down
-- **Drag groups** — long-press a folder header to drag the whole group (with its children) to a new position. Landing on the upper/lower half of the target row inserts before/after it, and dropping on "Ungrouped" sends it to the end. Move up / move down are in the `⋮` menu too
+- **Drag groups** — long-press a folder header to drag the whole group (with its children) to a new position. Dropping on "Ungrouped" sends it to the end. Move up / move down are in the `⋮` menu too
+- **Visible drop target** — while dragging, a blue line lights up on the top or bottom edge of the target row: top edge means insert before, bottom edge means insert after. The before/after decision carries a 10% hysteresis band, so small finger jitter near the midline no longer flips the target back and forth
 - **Immersive browsing** — tap a card to open the page with no address bar; the back key walks the history, and one more press returns to the list
 - **Local only** — data lives in the app's private directory; no account, no upload, no telemetry
 - **Import / export** — one-tap JSON backup for migrating to a new phone
@@ -51,14 +52,14 @@ No AndroidX here either, and not a single `if (isDark)` in the UI code: colours 
 | Build | `build.py` driving `aapt2` → `javac` → `d8` → `zipalign` → `apksigner` | Gradle, AGP |
 | Dependencies | none (0 third-party libraries, no dependency download) | Retrofit / Glide / Room / Gson … |
 
-The payoff: a **70 KB** APK, no AAR resolution, no Gradle daemon, and ~10 s from edit to signed APK. The cost is hand-rolling what a framework would normally give you — async icon loading with memory/disk caches, atomic JSON persistence, drag-to-reorder without `ItemTouchHelper` (including telling a link drag from a group drag), three-mode theming, and in-app updates (parse the Release yourself and wire up `DownloadManager`, since there isn't even AndroidX's `FileProvider` here).
+The payoff: a **74 KB** APK, no AAR resolution, no Gradle daemon, and ~10 s from edit to signed APK. The cost is hand-rolling what a framework would normally give you — async icon loading with memory/disk caches, atomic JSON persistence, drag-to-reorder without `ItemTouchHelper` (including telling a link drag from a group drag and drawing the drop indicator yourself), three-mode theming, and in-app updates (parse the Release yourself and wire up `DownloadManager`, since there isn't even AndroidX's `FileProvider` here).
 
 ## Install
 
 Download the latest `CangYe-vX.Y.Z.apk` from [Releases](https://github.com/Lusensec/CangYe/releases) and allow "install from unknown sources" on your phone.
 
 - Android 8.0 (API 26) or newer
-- ~70 KB, zero third-party dependencies, no ads, no analytics
+- ~74 KB, zero third-party dependencies, no ads, no analytics
 
 ## Build from source
 
@@ -97,6 +98,7 @@ java/com/webnest/app/
   Util.java           URL normalization, title fetching, clipboard, external intents
   ThemeHelper.java    appearance modes: preference, uiMode override, status-bar icon polarity
   Updater.java        update check: read the GitHub Release, compare versions, DownloadManager, installer hand-off
+  DropHint.java       drop-target math: row ratio + hysteresis band (pure logic, unit-testable off-device)
 build.py              dependency-free build script
 tools/make_icon.py    renders the 512px icon preview PNG used in this README
 ```

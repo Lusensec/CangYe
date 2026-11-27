@@ -12,7 +12,9 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Point;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -95,6 +97,10 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
     private View hoverView;
     /** 正在拖的是分组还是网页：分组只能落在文件夹标题上，高亮也跟着走。 */
     private boolean dragIsGroup;
+    /** 当前落点：行下标 + 插到该行前/后，未命中行时 dropValid 为 false。 */
+    private int dropPos = -1;
+    private boolean dropAfter;
+    private boolean dropValid;
     private int lastNightMode;
     private String pendingScrollId;
     private String pendingScrollGroup;
@@ -243,9 +249,9 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
 
     private void firstRunTip() {
         SharedPreferences sp = getSharedPreferences("webnest", MODE_PRIVATE);
-        if (!sp.getBoolean("tip_drag_v2", false)) {
-            sp.edit().putBoolean("tip_drag_v2", true).apply();
-            Toast.makeText(this, "点文件夹标题可展开收起；长按网页可拖动排序或拖进文件夹，长按文件夹标题可拖动整个分组",
+        if (!sp.getBoolean("tip_drag_v3", false)) {
+            sp.edit().putBoolean("tip_drag_v3", true).apply();
+            Toast.makeText(this, "长按文件夹标题可拖动整个分组，拖动时蓝线会标出松手后的落点",
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -410,11 +416,15 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
                 switch (event.getAction()) {
                     case DragEvent.ACTION_DRAG_LOCATION:
                         autoScroll(event.getY());
-                        highlightHover((int) event.getX(), (int) event.getY());
+                        updateDropTarget((int) event.getX(), (int) event.getY());
                         return true;
                     case DragEvent.ACTION_DROP:
-                        clearHover();
+                        // 必须先落盘再清视觉：落点用的是 updateDropTarget 缓存下来的结果
                         handleDrop(event);
+                        clearHover();
+                        return true;
+                    case DragEvent.ACTION_DRAG_EXITED:
+                        clearHover();
                         return true;
                     case DragEvent.ACTION_DRAG_ENDED:
                         clearHover();
@@ -434,12 +444,16 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
         Object local = event.getLocalState();
         if (!(local instanceof DragPayload)) return;
         DragPayload payload = (DragPayload) local;
-        int pos = list.pointToPosition((int) event.getX(), (int) event.getY());
+
+        // 优先用拖拽过程中算好的落点，保证「看到哪条线就落到哪里」
+        int pos = dropValid ? dropPos : list.pointToPosition((int) event.getX(), (int) event.getY());
         if (pos == AdapterView.INVALID_POSITION) return;
         LinkAdapter.Row row = adapter.rowAt(pos);
         if (row == null) return;
+        boolean after = dropValid ? dropAfter : (row.link == null);
+
         if (payload.group) {
-            dropGroup(payload.key, row, pos, event.getY());
+            dropGroup(payload.key, row, after);
         } else {
             dropLink(payload.key, row);
         }
@@ -459,22 +473,15 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
         afterDrop();
     }
 
-    /** 分组落点：只能落在文件夹标题上；按落点在该行上半还是下半决定插到它前面还是后面。 */
-    private void dropGroup(String movedGroup, LinkAdapter.Row row, int pos, float y) {
+    /** 分组落点：只能落在文件夹标题上；after 表示插到该组之后。 */
+    private void dropGroup(String movedGroup, LinkAdapter.Row row, boolean after) {
         if (row.type != LinkAdapter.Row.TYPE_GROUP) return;
         if (movedGroup.equals(row.group)) return;
-        // 「未分组」永远渲染在最后，落到它身上＝移到所有分组末尾
-        boolean after = row.group.isEmpty() || isLowerHalf(pos, y);
+        // 「未分组」永远渲染在最后，落到它身上一律视为移到所有分组末尾
+        if (row.group.isEmpty()) after = true;
         store.moveGroupTo(movedGroup, row.group, after);
         pendingScrollGroup = movedGroup;
         afterDrop();
-    }
-
-    /** 落点是否在目标行的下半部分（用来判断「插到后面」）。 */
-    private boolean isLowerHalf(int pos, float y) {
-        View child = list.getChildAt(pos - list.getFirstVisiblePosition());
-        if (child == null) return false;
-        return y > child.getTop() + child.getHeight() / 2f;
     }
 
     private void afterDrop() {
@@ -494,44 +501,122 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
         }
     }
 
-    /** 高亮当前悬停的目标行：网页行或文件夹标题行。 */
-    private void highlightHover(int x, int y) {
+    /**
+     * 解析当前落点并刷新提示：目标行整行高亮，同时在该行上边缘或下边缘显示一条指示线，
+     * 明确告诉用户「松手会插到这里」。
+     *
+     * <p>上下半的判定带迟滞（见 {@link DropHint}），在中线附近来回小幅移动不会改变结果。
+     */
+    private void updateDropTarget(int x, int y) {
         int pos = list.pointToPosition(x, y);
         if (pos == AdapterView.INVALID_POSITION) {
             clearHover();
             return;
         }
-        View row = list.getChildAt(pos - list.getFirstVisiblePosition());
-        if (row == hoverView) return;
-        clearHover();
-        if (row == null) return;
-        LinkAdapter.Row r = adapter.rowAt(pos);
-        if (r == null) return;
-        // 拖分组时网页行不是合法落点，别误导用户
-        if (dragIsGroup && r.type != LinkAdapter.Row.TYPE_GROUP) return;
-        View target = (r.link != null) ? row.findViewById(R.id.card) : row.findViewById(R.id.groupRow);
-        if (target != null) {
-            target.setBackgroundResource(R.drawable.bg_row_hover);
-            hoverView = row;
+        LinkAdapter.Row row = adapter.rowAt(pos);
+        View child = list.getChildAt(pos - list.getFirstVisiblePosition());
+        if (row == null || child == null) {
+            clearHover();
+            return;
         }
+
+        boolean after;
+        if (dragIsGroup) {
+            // 拖分组时网页行不是合法落点，别误导用户
+            if (row.type != LinkAdapter.Row.TYPE_GROUP) {
+                clearHover();
+                return;
+            }
+            if (row.group.isEmpty()) {
+                after = true;
+            } else {
+                float ratio = DropHint.ratioInRow(y, child.getTop(), child.getHeight());
+                after = DropHint.isAfter(ratio, dropValid && pos == dropPos, dropAfter);
+            }
+        } else {
+            // 拖网页：落到网页行＝插到它前面；落到标题行＝移入该组末尾
+            after = row.link == null;
+        }
+
+        if (dropValid && pos == dropPos && after == dropAfter) return;
+        clearHover();
+        applyHover(pos, child, row, after);
+    }
+
+    private void applyHover(int pos, View row, LinkAdapter.Row r, boolean after) {
+        View background = (r.link != null)
+                ? row.findViewById(R.id.card)
+                : row.findViewById(R.id.groupRow);
+        if (background != null) background.setBackgroundResource(R.drawable.bg_row_hover);
+
+        View top = row.findViewById(R.id.lineTop);
+        if (top != null) top.setVisibility(after ? View.INVISIBLE : View.VISIBLE);
+        View bottom = row.findViewById(R.id.lineBottom);
+        if (bottom != null) bottom.setVisibility(after ? View.VISIBLE : View.INVISIBLE);
+
+        hoverView = row;
+        dropPos = pos;
+        dropAfter = after;
+        dropValid = true;
     }
 
     private void clearHover() {
+        dropValid = false;
+        dropPos = -1;
         if (hoverView == null) return;
         View card = hoverView.findViewById(R.id.card);
         if (card != null) card.setBackgroundColor(Color.TRANSPARENT);
         View groupRow = hoverView.findViewById(R.id.groupRow);
         if (groupRow != null) groupRow.setBackgroundColor(Color.TRANSPARENT);
+        View top = hoverView.findViewById(R.id.lineTop);
+        if (top != null) top.setVisibility(View.INVISIBLE);
+        View bottom = hoverView.findViewById(R.id.lineBottom);
+        if (bottom != null) bottom.setVisibility(View.INVISIBLE);
         hoverView = null;
     }
 
-    @Override
-    public void onLinkLongPress(Link link, View anchor) {
-        startDrag(anchor, new DragPayload(false, link.id));
+    /** 拖拽阴影：热点对齐真实按下位置，避免阴影与手指错位导致「看着落在 A、实际判到 B」。 */
+    private static class HotspotShadow extends View.DragShadowBuilder {
+        private final float hotX;
+        private final float hotY;
+
+        HotspotShadow(View view, float hotX, float hotY) {
+            super(view);
+            this.hotX = hotX;
+            this.hotY = hotY;
+        }
+
+        @Override
+        public void onProvideShadowMetrics(Point size, Point touch) {
+            View v = getView();
+            int w = Math.max(1, v.getWidth());
+            int h = Math.max(1, v.getHeight());
+            size.set(w, h);
+            touch.set(clamp(Math.round(hotX), 0, w), clamp(Math.round(hotY), 0, h));
+        }
+
+        @Override
+        public void onDrawShadow(Canvas canvas) {
+            // 半透明：让下方目标行的指示线透出来，不然阴影正好压在落点上
+            canvas.saveLayerAlpha(null, 150);
+            super.onDrawShadow(canvas);
+            canvas.restore();
+        }
+
+        private static int clamp(int value, int min, int max) {
+            if (value < min) return min;
+            if (value > max) return max;
+            return value;
+        }
     }
 
     @Override
-    public void onGroupLongPress(String group, View anchor) {
+    public void onLinkLongPress(Link link, View anchor, float touchX, float touchY) {
+        startDrag(anchor, new DragPayload(false, link.id), touchX, touchY);
+    }
+
+    @Override
+    public void onGroupLongPress(String group, View anchor, float touchX, float touchY) {
         if (group == null || group.isEmpty()) return;
         if (!search.getText().toString().trim().isEmpty()) {
             Toast.makeText(this, "搜索状态下不能拖动分组", Toast.LENGTH_SHORT).show();
@@ -541,16 +626,16 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
             Toast.makeText(this, "至少要有两个分组才能调整顺序", Toast.LENGTH_SHORT).show();
             return;
         }
-        startDrag(anchor, new DragPayload(true, group));
+        startDrag(anchor, new DragPayload(true, group), touchX, touchY);
     }
 
-    private void startDrag(View anchor, DragPayload payload) {
+    private void startDrag(View anchor, DragPayload payload, float touchX, float touchY) {
         dragIsGroup = payload.group;
         dragSourceView = anchor;
         anchor.setAlpha(0.45f);
         anchor.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         ClipData data = ClipData.newPlainText("", "");
-        View.DragShadowBuilder shadow = new View.DragShadowBuilder(anchor);
+        View.DragShadowBuilder shadow = new HotspotShadow(anchor, touchX, touchY);
         if (!anchor.startDragAndDrop(data, shadow, payload, 0)) {
             anchor.setAlpha(1f);
             dragSourceView = null;
@@ -1075,12 +1160,13 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
         AlertDialog.Builder b = new AlertDialog.Builder(this);
         b.setTitle("藏页 · 使用说明");
         b.setMessage("1. 点右下角 + 添加网页，支持自动抓取标题和站点图标\n"
-                + "2. 点文件夹标题可展开 / 收起；长按文件夹标题拖动，可调整分组之间的顺序（也可用 ⋮ 菜单上移 / 下移）\n"
-                + "3. 长按网页拖动可调整顺序；拖到文件夹标题上，直接移入该分组\n"
-                + "4. 文件夹右侧 ⋮ 可重命名 / 删除分组 / 新建网页；铅笔图标直接重命名\n"
-                + "5. 右上角菜单可新建分组、全部展开收起、切换外观、导出 JSON 备份\n"
-                + "6. 菜单里的「检查更新」会去 GitHub 拉最新版本，可直接下载并安装，装完收藏和分组都还在\n"
-                + "7. 所有数据只保存在本机，不联网上传");
+                + "2. 点文件夹标题可展开 / 收起；长按标题拖动可调整分组顺序（也可用 ⋮ 菜单上移 / 下移）\n"
+                + "3. 拖动时目标行会出现一条蓝线：线在上边＝插到它前面，线在下边＝插到它后面，松手即生效\n"
+                + "4. 长按网页拖动可调整顺序；拖到文件夹标题上，直接移入该分组\n"
+                + "5. 文件夹右侧 ⋮ 可重命名 / 删除分组 / 新建网页；铅笔图标直接重命名\n"
+                + "6. 右上角菜单可新建分组、全部展开收起、切换外观、导出 JSON 备份\n"
+                + "7. 菜单里的「检查更新」会去 GitHub 拉最新版本，可直接下载并安装，装完收藏和分组都还在\n"
+                + "8. 所有数据只保存在本机，不联网上传");
         b.setPositiveButton("知道了", null);
         b.show();
     }

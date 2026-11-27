@@ -20,8 +20,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 APP_NAME = "CangYe"
-VERSION = "0.4.0"
-VERSION_CODE = "8"
+VERSION = "0.4.1"
+VERSION_CODE = "9"
 MIN_SDK = "26"
 TARGET_SDK = "34"
 

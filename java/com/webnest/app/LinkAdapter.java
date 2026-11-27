@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
@@ -24,9 +25,9 @@ public class LinkAdapter extends BaseAdapter {
 
         void onLinkMenu(Link link, View anchor);
 
-        void onLinkLongPress(Link link, View anchor);
+        void onLinkLongPress(Link link, View anchor, float touchX, float touchY);
 
-        void onGroupLongPress(String group, View anchor);
+        void onGroupLongPress(String group, View anchor, float touchX, float touchY);
 
         void onToggleGroup(String group);
 
@@ -69,6 +70,22 @@ public class LinkAdapter extends BaseAdapter {
     private final Context ctx;
     private final Listener listener;
     private List<Row> rows = new ArrayList<>();
+
+    /** 最近一次按下的位置（相对行），拖动时用来对齐阴影热点。 */
+    private float touchX;
+    private float touchY;
+
+    /** 只记录按下坐标，返回 false 不影响点击与长按的原有分发。 */
+    private final View.OnTouchListener touchTracker = new View.OnTouchListener() {
+        @Override
+        public boolean onTouch(View v, MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                touchX = event.getX();
+                touchY = event.getY();
+            }
+            return false;
+        }
+    };
 
     public LinkAdapter(Context ctx, Listener listener) {
         this.ctx = ctx;
@@ -113,10 +130,19 @@ public class LinkAdapter extends BaseAdapter {
     @Override
     public View getView(int position, View convertView, ViewGroup parent) {
         Row row = rows.get(position);
-        if (row.type == Row.TYPE_GROUP) {
-            return groupView(row, convertView, parent);
-        }
-        return linkView(row, convertView, parent);
+        View v = (row.type == Row.TYPE_GROUP)
+                ? groupView(row, convertView, parent)
+                : linkView(row, convertView, parent);
+        // 行会被复用，先清掉上一次拖拽留下的落点指示线
+        hideHint(v, R.id.lineTop);
+        hideHint(v, R.id.lineBottom);
+        v.setOnTouchListener(touchTracker);
+        return v;
+    }
+
+    private void hideHint(View row, int id) {
+        View hint = row.findViewById(id);
+        if (hint != null) hint.setVisibility(View.INVISIBLE);
     }
 
     // ---------------- 分组标题 ----------------
@@ -157,7 +183,7 @@ public class LinkAdapter extends BaseAdapter {
         convertView.setOnLongClickListener(ungrouped ? null : new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
-                listener.onGroupLongPress(group, v);
+                listener.onGroupLongPress(group, v, touchX, touchY);
                 return true;
             }
         });
@@ -218,7 +244,7 @@ public class LinkAdapter extends BaseAdapter {
         convertView.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
-                listener.onLinkLongPress(link, v);
+                listener.onLinkLongPress(link, v, touchX, touchY);
                 return true;
             }
         });
