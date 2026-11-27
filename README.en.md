@@ -21,6 +21,7 @@ Daily reports, docs, tutorials, dashboards, admin panels — you open them every
 - **Group management** — create / rename (pencil on the header) / delete (links fall back to "Ungrouped", nothing is lost); the `⋮` menu can expand or collapse everything
 - **Filtering** — live search across title, URL and group; matching groups auto-expand
 - **Drag to reorder** — long-press a card and drag; the target slot highlights, with haptic feedback on drop and edge auto-scroll. `⋮` menu also has move up / move down
+- **Drag groups** — long-press a folder header to drag the whole group (with its children) to a new position. Landing on the upper/lower half of the target row inserts before/after it, and dropping on "Ungrouped" sends it to the end. Move up / move down are in the `⋮` menu too
 - **Immersive browsing** — tap a card to open the page with no address bar; the back key walks the history, and one more press returns to the list
 - **Local only** — data lives in the app's private directory; no account, no upload, no telemetry
 - **Import / export** — one-tap JSON backup for migrating to a new phone
@@ -49,14 +50,14 @@ No AndroidX here either, and not a single `if (isDark)` in the UI code: colours 
 | Build | `build.py` driving `aapt2` → `javac` → `d8` → `zipalign` → `apksigner` | Gradle, AGP |
 | Dependencies | none (0 third-party libraries, no dependency download) | Retrofit / Glide / Room / Gson … |
 
-The payoff: a **54 KB** APK, no AAR resolution, no Gradle daemon, and ~10 s from edit to signed APK. The cost is hand-rolling what a framework would normally give you — async icon loading with memory/disk caches, atomic JSON persistence, drag-to-reorder without `ItemTouchHelper`, and now the three-mode theming.
+The payoff: a **66 KB** APK, no AAR resolution, no Gradle daemon, and ~10 s from edit to signed APK. The cost is hand-rolling what a framework would normally give you — async icon loading with memory/disk caches, atomic JSON persistence, drag-to-reorder without `ItemTouchHelper` (including telling a link drag from a group drag), and the three-mode theming.
 
 ## Install
 
 Download the latest `CangYe-vX.Y.Z.apk` from [Releases](https://github.com/Lusensec/CangYe/releases) and allow "install from unknown sources" on your phone.
 
 - Android 8.0 (API 26) or newer
-- ~55 KB, zero third-party dependencies, no ads, no analytics
+- ~66 KB, zero third-party dependencies, no ads, no analytics
 
 ## Build from source
 
@@ -87,7 +88,7 @@ res/
   values/          light palette, strings, light theme
   values-night/    dark palette and dark theme (same names, resolved via uiMode)
 java/com/webnest/app/
-  MainActivity.java   home: folder groups / expand-collapse / search / drag reorder / group ops / import-export
+  MainActivity.java   home: folder groups / expand-collapse / search / link and group drag reorder / group ops / import-export
   WebActivity.java    web view: no address bar, progress bar, back-key handling
   LinkStore.java      local JSON store: links + ordered groups (atomic write via tmp + rename)
   LinkAdapter.java    two-type row adapter: group header (folder icon / count / rename) and link row

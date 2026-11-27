@@ -26,6 +26,8 @@ public class LinkAdapter extends BaseAdapter {
 
         void onLinkLongPress(Link link, View anchor);
 
+        void onGroupLongPress(String group, View anchor);
+
         void onToggleGroup(String group);
 
         void onGroupMenu(String group, View anchor);
@@ -151,6 +153,15 @@ public class LinkAdapter extends BaseAdapter {
                 listener.onToggleGroup(group);
             }
         });
+        // 长按文件夹标题＝拖动整个分组排序；「未分组」是虚拟分组，不参与排序
+        convertView.setOnLongClickListener(ungrouped ? null : new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                listener.onGroupLongPress(group, v);
+                return true;
+            }
+        });
+
         h.more.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

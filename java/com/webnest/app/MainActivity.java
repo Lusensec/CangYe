@@ -67,6 +67,8 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
     private static final int GM_ADD_LINK = 42;
     private static final int GM_TOGGLE = 43;
     private static final int GM_DELETE = 44;
+    private static final int GM_UP = 45;
+    private static final int GM_DOWN = 46;
 
     private static final String KEY_COLLAPSED = "collapsed_groups";
 
@@ -84,8 +86,11 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
 
     private View dragSourceView;
     private View hoverView;
+    /** 正在拖的是分组还是网页：分组只能落在文件夹标题上，高亮也跟着走。 */
+    private boolean dragIsGroup;
     private int lastNightMode;
     private String pendingScrollId;
+    private String pendingScrollGroup;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -200,9 +205,9 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
 
     private void firstRunTip() {
         SharedPreferences sp = getSharedPreferences("webnest", MODE_PRIVATE);
-        if (!sp.getBoolean("tip_folder_shown", false)) {
-            sp.edit().putBoolean("tip_folder_shown", true).apply();
-            Toast.makeText(this, "点文件夹标题可展开收起；长按网页拖动，拖到文件夹标题上即移入该分组",
+        if (!sp.getBoolean("tip_drag_v2", false)) {
+            sp.edit().putBoolean("tip_drag_v2", true).apply();
+            Toast.makeText(this, "点文件夹标题可展开收起；长按网页可拖动排序或拖进文件夹，长按文件夹标题可拖动整个分组",
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -288,6 +293,10 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
             final String id = pendingScrollId;
             pendingScrollId = null;
             scrollToId(id);
+        } else if (pendingScrollGroup != null) {
+            final String g = pendingScrollGroup;
+            pendingScrollGroup = null;
+            scrollToGroup(g);
         }
     }
 
@@ -326,7 +335,35 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
         }
     }
 
+    private void scrollToGroup(final String group) {
+        for (int i = 0; i < adapter.getCount(); i++) {
+            LinkAdapter.Row r = adapter.rowAt(i);
+            if (r != null && r.type == LinkAdapter.Row.TYPE_GROUP && group.equals(r.group)) {
+                final int pos = i;
+                list.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        list.smoothScrollToPosition(pos);
+                    }
+                });
+                return;
+            }
+        }
+    }
+
+
     // ---------------- 拖拽排序 ----------------
+
+    /** 拖拽载荷：区分拖的是单个网页还是一整个分组。 */
+    private static class DragPayload {
+        final boolean group;
+        final String key;
+
+        DragPayload(boolean group, String key) {
+            this.group = group;
+            this.key = key;
+        }
+    }
 
     private void setupDragAndDrop() {
         list.setOnDragListener(new View.OnDragListener() {
@@ -357,13 +394,21 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
 
     private void handleDrop(DragEvent event) {
         Object local = event.getLocalState();
-        if (!(local instanceof String)) return;
-        String movedId = (String) local;
+        if (!(local instanceof DragPayload)) return;
+        DragPayload payload = (DragPayload) local;
         int pos = list.pointToPosition((int) event.getX(), (int) event.getY());
         if (pos == AdapterView.INVALID_POSITION) return;
         LinkAdapter.Row row = adapter.rowAt(pos);
         if (row == null) return;
+        if (payload.group) {
+            dropGroup(payload.key, row, pos, event.getY());
+        } else {
+            dropLink(payload.key, row);
+        }
+    }
 
+    /** 网页落点：落在网页行＝插到它前面并跟随它的分组；落在文件夹标题＝移入该组末尾。 */
+    private void dropLink(String movedId, LinkAdapter.Row row) {
         if (row.link != null) {
             if (movedId.equals(row.link.id)) return;
             store.moveTo(movedId, row.link.id);
@@ -372,8 +417,30 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
             store.moveIntoGroup(movedId, row.group);
             setCollapsed(row.group, false);
         }
-        list.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         pendingScrollId = movedId;
+        afterDrop();
+    }
+
+    /** 分组落点：只能落在文件夹标题上；按落点在该行上半还是下半决定插到它前面还是后面。 */
+    private void dropGroup(String movedGroup, LinkAdapter.Row row, int pos, float y) {
+        if (row.type != LinkAdapter.Row.TYPE_GROUP) return;
+        if (movedGroup.equals(row.group)) return;
+        // 「未分组」永远渲染在最后，落到它身上＝移到所有分组末尾
+        boolean after = row.group.isEmpty() || isLowerHalf(pos, y);
+        store.moveGroupTo(movedGroup, row.group, after);
+        pendingScrollGroup = movedGroup;
+        afterDrop();
+    }
+
+    /** 落点是否在目标行的下半部分（用来判断「插到后面」）。 */
+    private boolean isLowerHalf(int pos, float y) {
+        View child = list.getChildAt(pos - list.getFirstVisiblePosition());
+        if (child == null) return false;
+        return y > child.getTop() + child.getHeight() / 2f;
+    }
+
+    private void afterDrop() {
+        list.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         refresh();
     }
 
@@ -402,6 +469,8 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
         if (row == null) return;
         LinkAdapter.Row r = adapter.rowAt(pos);
         if (r == null) return;
+        // 拖分组时网页行不是合法落点，别误导用户
+        if (dragIsGroup && r.type != LinkAdapter.Row.TYPE_GROUP) return;
         View target = (r.link != null) ? row.findViewById(R.id.card) : row.findViewById(R.id.groupRow);
         if (target != null) {
             target.setBackgroundResource(R.drawable.bg_row_hover);
@@ -420,12 +489,31 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
 
     @Override
     public void onLinkLongPress(Link link, View anchor) {
+        startDrag(anchor, new DragPayload(false, link.id));
+    }
+
+    @Override
+    public void onGroupLongPress(String group, View anchor) {
+        if (group == null || group.isEmpty()) return;
+        if (!search.getText().toString().trim().isEmpty()) {
+            Toast.makeText(this, "搜索状态下不能拖动分组", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (store.groups().size() < 2) {
+            Toast.makeText(this, "至少要有两个分组才能调整顺序", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        startDrag(anchor, new DragPayload(true, group));
+    }
+
+    private void startDrag(View anchor, DragPayload payload) {
+        dragIsGroup = payload.group;
         dragSourceView = anchor;
         anchor.setAlpha(0.45f);
         anchor.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         ClipData data = ClipData.newPlainText("", "");
         View.DragShadowBuilder shadow = new View.DragShadowBuilder(anchor);
-        if (!anchor.startDragAndDrop(data, shadow, link.id, 0)) {
+        if (!anchor.startDragAndDrop(data, shadow, payload, 0)) {
             anchor.setAlpha(1f);
             dragSourceView = null;
         }
@@ -453,7 +541,17 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
         pm.getMenu().add(0, GM_ADD_LINK, 1, "新建网页到此分组");
         pm.getMenu().add(0, GM_TOGGLE, 2,
                 collapsed.contains(group == null ? "" : group) ? "展开" : "收起");
-        if (!ungrouped) pm.getMenu().add(0, GM_DELETE, 3, "删除分组（网页保留）");
+        MenuItem upItem = null;
+        MenuItem downItem = null;
+        if (!ungrouped) {
+            upItem = pm.getMenu().add(0, GM_UP, 3, "上移一位");
+            downItem = pm.getMenu().add(0, GM_DOWN, 4, "下移一位");
+            pm.getMenu().add(0, GM_DELETE, 5, "删除分组（网页保留）");
+            List<String> order = store.groups();
+            int at = order.indexOf(group);
+            upItem.setEnabled(at > 0);
+            downItem.setEnabled(at >= 0 && at < order.size() - 1);
+        }
         pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem item) {
@@ -466,6 +564,16 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
                         return true;
                     case GM_TOGGLE:
                         onToggleGroup(group);
+                        return true;
+                    case GM_UP:
+                        store.moveGroupBy(group, -1);
+                        pendingScrollGroup = group;
+                        refresh();
+                        return true;
+                    case GM_DOWN:
+                        store.moveGroupBy(group, 1);
+                        pendingScrollGroup = group;
+                        refresh();
                         return true;
                     case GM_DELETE:
                         confirmRemoveGroup(group);
@@ -763,8 +871,8 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
         AlertDialog.Builder b = new AlertDialog.Builder(this);
         b.setTitle("藏页 · 使用说明");
         b.setMessage("1. 点右下角 + 添加网页，支持自动抓取标题和站点图标\n"
-                + "2. 点文件夹标题可展开 / 收起，长按网页拖动可调整顺序\n"
-                + "3. 把网页拖到文件夹标题上，直接移入该分组\n"
+                + "2. 点文件夹标题可展开 / 收起；长按文件夹标题拖动，可调整分组之间的顺序（也可用 ⋮ 菜单上移 / 下移）\n"
+                + "3. 长按网页拖动可调整顺序；拖到文件夹标题上，直接移入该分组\n"
                 + "4. 文件夹右侧 ⋮ 可重命名 / 删除分组 / 新建网页；铅笔图标直接重命名\n"
                 + "5. 右上角菜单可新建分组、全部展开收起、切换外观、导出 JSON 备份\n"
                 + "6. 所有数据只保存在本机，不联网上传");

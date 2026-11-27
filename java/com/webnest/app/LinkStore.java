@@ -193,6 +193,51 @@ public class LinkStore {
         save();
     }
 
+    /**
+     * 拖拽调整分组顺序：把 group 整体挪到 targetGroup 之前（after=false）或之后（after=true）。
+     * targetGroup 传空串表示「未分组」——它永远渲染在最后，所以语义是移到所有分组末尾。
+     * 只动 groupOrder，组内网页的分组字段不变，因此整块跟随移动。
+     */
+    public synchronized void moveGroupTo(String group, String targetGroup, boolean after) {
+        String a = trim(group);
+        String b = trim(targetGroup);
+        if (a.isEmpty()) return;
+        if (a.equals(b)) return;
+        int from = groupOrder.indexOf(a);
+        if (from < 0) return;
+        groupOrder.remove(from);
+
+        int to;
+        if (b.isEmpty()) {
+            // 「未分组」是渲染时的虚拟分组，永远在最后
+            to = groupOrder.size();
+        } else {
+            int at = groupOrder.indexOf(b);
+            if (at < 0) {
+                to = groupOrder.size();
+            } else {
+                to = after ? at + 1 : at;
+            }
+        }
+        if (to < 0) to = 0;
+        if (to > groupOrder.size()) to = groupOrder.size();
+        groupOrder.add(to, a);
+        save();
+    }
+
+    /** 分组整体上移/下移一位，用于菜单操作。 */
+    public synchronized void moveGroupBy(String group, int delta) {
+        String a = trim(group);
+        if (a.isEmpty()) return;
+        int from = groupOrder.indexOf(a);
+        if (from < 0) return;
+        int to = from + (delta < 0 ? -1 : 1);
+        if (to < 0 || to >= groupOrder.size()) return;
+        groupOrder.remove(from);
+        groupOrder.add(to, a);
+        save();
+    }
+
     /** 同组内按偏移量移动，用于菜单里的上移/下移（不会跨组）。 */
     public synchronized void moveBy(String id, int delta) {
         int from = -1;
