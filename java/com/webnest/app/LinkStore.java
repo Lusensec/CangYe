@@ -99,6 +99,23 @@ public class LinkStore {
         save();
     }
 
+    /** 按偏移量移动，用于菜单里的上移/下移。 */
+    public synchronized void moveBy(String id, int delta) {
+        int from = -1;
+        for (int i = 0; i < links.size(); i++) {
+            if (links.get(i).id.equals(id)) {
+                from = i;
+                break;
+            }
+        }
+        if (from < 0) return;
+        int to = Math.max(0, Math.min(links.size() - 1, from + delta));
+        if (to == from) return;
+        Link moved = links.remove(from);
+        links.add(to, moved);
+        save();
+    }
+
     public synchronized String exportJson() {
         JSONArray arr = new JSONArray();
         for (Link l : links) {

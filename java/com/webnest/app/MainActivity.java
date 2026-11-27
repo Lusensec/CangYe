@@ -11,6 +11,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.DragEvent;
+import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
@@ -42,6 +43,8 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
     private static final int MI_COPY = 13;
     private static final int MI_EXTERNAL = 14;
     private static final int MI_DELETE = 15;
+    private static final int MI_UP = 16;
+    private static final int MI_DOWN = 17;
 
     private static final int MM_EXPORT = 21;
     private static final int MM_IMPORT = 22;
@@ -58,6 +61,8 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
     private TextView subtitle;
 
     private String currentGroup = null;
+    private View dragSourceView;
+    private View hoverView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -212,29 +217,103 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
         list.setOnDragListener(new View.OnDragListener() {
             @Override
             public boolean onDrag(View v, DragEvent event) {
-                int action = event.getAction();
-                if (action == DragEvent.ACTION_DROP) {
-                    Object local = event.getLocalState();
-                    int pos = list.pointToPosition((int) event.getX(), (int) event.getY());
-                    if (local instanceof String && pos != AdapterView.INVALID_POSITION) {
-                        Object item = adapter.getItem(pos);
-                        if (item instanceof Link) {
-                            store.moveTo((String) local, ((Link) item).id);
-                            refreshChips();
-                            refresh();
+                switch (event.getAction()) {
+                    case DragEvent.ACTION_DRAG_LOCATION:
+                        autoScroll(event.getY());
+                        highlightHover((int) event.getX(), (int) event.getY());
+                        return true;
+                    case DragEvent.ACTION_DROP:
+                        clearHover();
+                        Object local = event.getLocalState();
+                        int pos = list.pointToPosition((int) event.getX(), (int) event.getY());
+                        if (local instanceof String && pos != AdapterView.INVALID_POSITION) {
+                            Object item = adapter.getItem(pos);
+                            if (item instanceof Link) {
+                                String movedId = (String) local;
+                                String targetId = ((Link) item).id;
+                                if (!movedId.equals(targetId)) {
+                                    store.moveTo(movedId, targetId);
+                                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                                    refreshChips();
+                                    refresh();
+                                    scrollToId(movedId);
+                                }
+                            }
                         }
-                    }
+                        return true;
+                    case DragEvent.ACTION_DRAG_ENDED:
+                        clearHover();
+                        if (dragSourceView != null) {
+                            dragSourceView.setAlpha(1f);
+                            dragSourceView = null;
+                        }
+                        return true;
+                    default:
+                        return true;
                 }
-                return true;
             }
         });
     }
 
+    /** 拖到上下边缘时自动滚动列表。 */
+    private void autoScroll(float y) {
+        int height = list.getHeight();
+        if (height <= 0) return;
+        int edge = dp(72);
+        if (y < edge) {
+            list.scrollListBy(-dp(18));
+        } else if (y > height - edge) {
+            list.scrollListBy(dp(18));
+        }
+    }
+
+    /** 高亮当前悬停的目标卡片，松手就会插到它下面。 */
+    private void highlightHover(int x, int y) {
+        int pos = list.pointToPosition(x, y);
+        if (pos == AdapterView.INVALID_POSITION) {
+            clearHover();
+            return;
+        }
+        View row = list.getChildAt(pos - list.getFirstVisiblePosition());
+        if (row == hoverView) return;
+        clearHover();
+        if (row != null) {
+            View card = row.findViewById(R.id.card);
+            if (card != null) {
+                card.setBackgroundResource(R.drawable.bg_card_hover);
+                hoverView = row;
+            }
+        }
+    }
+
+    private void clearHover() {
+        if (hoverView == null) return;
+        View card = hoverView.findViewById(R.id.card);
+        if (card != null) card.setBackgroundResource(R.drawable.bg_card);
+        hoverView = null;
+    }
+
+    private void scrollToId(String id) {
+        for (int i = 0; i < adapter.getCount(); i++) {
+            Object o = adapter.getItem(i);
+            if (o instanceof Link && ((Link) o).id.equals(id)) {
+                list.smoothScrollToPosition(i);
+                return;
+            }
+        }
+    }
+
     @Override
     public void onLongPress(Link link, View anchor) {
+        dragSourceView = anchor;
+        anchor.setAlpha(0.45f);
+        anchor.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         ClipData data = ClipData.newPlainText("", "");
         View.DragShadowBuilder shadow = new View.DragShadowBuilder(anchor);
-        anchor.startDragAndDrop(data, shadow, link.id, 0);
+        if (!anchor.startDragAndDrop(data, shadow, link.id, 0)) {
+            anchor.setAlpha(1f);
+            dragSourceView = null;
+        }
     }
 
     // ---------------- 列表交互 ----------------
@@ -252,9 +331,16 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
         PopupMenu pm = new PopupMenu(this, anchor);
         pm.getMenu().add(0, MI_OPEN, 0, "打开");
         pm.getMenu().add(0, MI_EDIT, 1, "编辑");
-        pm.getMenu().add(0, MI_COPY, 2, "复制链接");
-        pm.getMenu().add(0, MI_EXTERNAL, 3, "用系统浏览器打开");
-        pm.getMenu().add(0, MI_DELETE, 4, "删除");
+        MenuItem upItem = pm.getMenu().add(0, MI_UP, 2, "上移一位");
+        MenuItem downItem = pm.getMenu().add(0, MI_DOWN, 3, "下移一位");
+        pm.getMenu().add(0, MI_COPY, 4, "复制链接");
+        pm.getMenu().add(0, MI_EXTERNAL, 5, "用系统浏览器打开");
+        pm.getMenu().add(0, MI_DELETE, 6, "删除");
+
+        int index = indexOfLink(link.id);
+        int total = store.size();
+        upItem.setEnabled(index > 0);
+        downItem.setEnabled(index >= 0 && index < total - 1);
         pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem item) {
@@ -264,6 +350,16 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
                         return true;
                     case MI_EDIT:
                         showEditor(link);
+                        return true;
+                    case MI_UP:
+                        store.moveBy(link.id, -1);
+                        refresh();
+                        scrollToId(link.id);
+                        return true;
+                    case MI_DOWN:
+                        store.moveBy(link.id, 1);
+                        refresh();
+                        scrollToId(link.id);
                         return true;
                     case MI_COPY:
                         Util.copyText(MainActivity.this, link.url);
@@ -280,6 +376,14 @@ public class MainActivity extends Activity implements LinkAdapter.Listener {
             }
         });
         pm.show();
+    }
+
+    private int indexOfLink(String id) {
+        List<Link> all = store.all();
+        for (int i = 0; i < all.size(); i++) {
+            if (all.get(i).id.equals(id)) return i;
+        }
+        return -1;
     }
 
     private void confirmDelete(final Link link) {
