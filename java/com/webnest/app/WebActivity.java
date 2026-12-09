@@ -8,7 +8,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.MenuItem;
 import android.view.View;
-import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -32,8 +31,6 @@ public class WebActivity extends Activity {
     private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
             + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 "
             + "Safari/537.36";
-    // 桌面模式渲染宽度（dp）：锁到 1024dp，整版桌面布局可横向滚动查看
-    private static final int DESKTOP_WIDTH_DP = 1024;
 
     private WebView web;
     private ProgressBar progress;
@@ -208,34 +205,19 @@ public class WebActivity extends Activity {
         WebSettings s = web.getSettings();
         if (desktopMode) {
             s.setUserAgentString(DESKTOP_UA);
+            // 忽略页面自带的 viewport meta，按桌面默认宽度（约 980px）排版，
+            // 再由 WebView 整体缩放到屏幕宽 —— 等同于桌面浏览器窗口
+            s.setUseWideViewPort(false);
         } else {
             s.setUserAgentString(defaultUa.length() > 0 ? defaultUa : s.getUserAgentString());
+            s.setUseWideViewPort(true);
         }
-        applyRenderWidth();
         web.reload();
-    }
-
-    // 按当前模式设置 WebView 的排版宽度
-    private void applyRenderWidth() {
-        ViewGroup.LayoutParams lp = web.getLayoutParams();
-        if (lp == null) return;
-        lp.width = desktopMode
-                ? Math.round(DESKTOP_WIDTH_DP * getResources().getDisplayMetrics().density)
-                : ViewGroup.LayoutParams.MATCH_PARENT;
-        lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
-        web.requestLayout();
-        if (web.getParent() instanceof PanScrollView) {
-            ((PanScrollView) web.getParent()).scrollTo(0, 0);
-        }
     }
 
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        // 转屏后屏幕宽度变化，桌面模式需要按新尺寸重算排版宽度
-        if (web != null && desktopMode) {
-            applyRenderWidth();
-        }
         if (!ThemeHelper.SYSTEM.equals(ThemeHelper.mode(this))) return;
         int night = newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK;
         if (night != lastNightMode) {
