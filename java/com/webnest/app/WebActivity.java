@@ -11,6 +11,7 @@ import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -18,6 +19,17 @@ import android.widget.ImageButton;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
 
 public class WebActivity extends Activity {
 
@@ -31,6 +43,10 @@ public class WebActivity extends Activity {
     private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
             + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 "
             + "Safari/537.36";
+    // 桌面模式强制使用的视口宽度（CSS px）
+    private static final String DESKTOP_VIEWPORT = "width=1024, initial-scale=1";
+    private static final Pattern VIEWPORT_TAG =
+            Pattern.compile("(?i)<meta[^>]*name\\s*=\\s*[\"']viewport[\"'][^>]*>");
 
     private WebView web;
     private ProgressBar progress;
@@ -111,6 +127,20 @@ public class WebActivity extends Activity {
                 } catch (Exception ignored) {
                 }
                 return true;
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                // 桌面模式：取回主文档并把 viewport 改写成桌面宽度，其余请求照常放行
+                if (!desktopMode) return null;
+                if (!request.isForMainFrame()) return null;
+                if (!"GET".equalsIgnoreCase(request.getMethod())) return null;
+                Uri u = request.getUrl();
+                if (u == null) return null;
+                String scheme = u.getScheme();
+                if (scheme == null) return null;
+                if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return null;
+                return fetchDesktopHtml(u);
             }
         });
 
@@ -205,14 +235,74 @@ public class WebActivity extends Activity {
         WebSettings s = web.getSettings();
         if (desktopMode) {
             s.setUserAgentString(DESKTOP_UA);
-            // 忽略页面自带的 viewport meta，按桌面默认宽度（约 980px）排版，
-            // 再由 WebView 整体缩放到屏幕宽 —— 等同于桌面浏览器窗口
-            s.setUseWideViewPort(false);
         } else {
             s.setUserAgentString(defaultUa.length() > 0 ? defaultUa : s.getUserAgentString());
-            s.setUseWideViewPort(true);
         }
         web.reload();
+    }
+
+    // 取回主文档并改写 viewport 为桌面宽度；失败时返回 null，交给 WebView 正常加载
+    private WebResourceResponse fetchDesktopHtml(Uri uri) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(uri.toString()).openConnection();
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(15000);
+            conn.setRequestProperty("User-Agent", DESKTOP_UA);
+            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
+            String cookie = CookieManager.getInstance().getCookie(uri.toString());
+            if (cookie != null && cookie.length() > 0) {
+                conn.setRequestProperty("Cookie", cookie);
+            }
+            if (conn.getResponseCode() != 200) return null;
+
+            String contentType = conn.getContentType();
+            String charset = "utf-8";
+            if (contentType != null) {
+                Matcher cs = Pattern.compile("(?i)charset=([\\w-]+)").matcher(contentType);
+                if (cs.find()) charset = cs.group(1);
+            }
+            InputStream in = conn.getInputStream();
+            if ("gzip".equalsIgnoreCase(conn.getContentEncoding())) {
+                in = new GZIPInputStream(in);
+            }
+            String html = new String(readAll(in), charset);
+            html = overrideViewport(html);
+
+            String mime = "text/html";
+            if (contentType != null) {
+                int semi = contentType.indexOf(';');
+                if (semi > 0) mime = contentType.substring(0, semi).trim();
+            }
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Content-Type", mime + "; charset=" + charset);
+            return new WebResourceResponse(mime, charset, 200, "OK", headers,
+                    new ByteArrayInputStream(html.getBytes(charset)));
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String overrideViewport(String html) {
+        Matcher m = VIEWPORT_TAG.matcher(html);
+        if (m.find()) {
+            return m.replaceFirst("<meta name=\"viewport\" content=\"" + DESKTOP_VIEWPORT + "\">");
+        }
+        return html.replaceFirst("(?i)<head[^>]*>",
+                "$0<meta name=\"viewport\" content=\"" + DESKTOP_VIEWPORT + "\">");
+    }
+
+    private static byte[] readAll(InputStream in) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            out.write(buf, 0, n);
+        }
+        in.close();
+        return out.toByteArray();
     }
 
     @Override
