@@ -25,12 +25,22 @@ public class WebActivity extends Activity {
     private static final int WM_COPY = 32;
     private static final int WM_EXTERNAL = 33;
     private static final int WM_SHARE = 34;
+    private static final int WM_DESKTOP = 35;
+
+    // 桌面模式固定 UA：Windows Chrome 120
+    private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 "
+            + "Safari/537.36";
 
     private WebView web;
     private ProgressBar progress;
     private TextView title;
     private String url = "";
     private int lastNightMode;
+    // 桌面模式开关：当前会话内有效，不持久化
+    private boolean desktopMode = false;
+    // 启动时记录的默认 UA（去掉 ; wv 后的那个），切回手机模式时还原
+    private String defaultUa = "";
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -75,7 +85,11 @@ public class WebActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         String ua = s.getUserAgentString();
         if (ua != null && ua.contains("; wv")) {
-            s.setUserAgentString(ua.replace("; wv", ""));
+            ua = ua.replace("; wv", "");
+        }
+        defaultUa = ua == null ? "" : ua;
+        if (defaultUa.length() > 0) {
+            s.setUserAgentString(defaultUa);
         }
 
         web.setBackgroundColor(getColor(R.color.bg));
@@ -147,6 +161,9 @@ public class WebActivity extends Activity {
         pm.getMenu().add(0, WM_COPY, 1, "复制链接");
         pm.getMenu().add(0, WM_EXTERNAL, 2, "用系统浏览器打开");
         pm.getMenu().add(0, WM_SHARE, 3, "分享");
+        pm.getMenu().add(0, WM_DESKTOP, 4, "桌面模式");
+        pm.getMenu().findItem(WM_DESKTOP).setCheckable(true);
+        pm.getMenu().findItem(WM_DESKTOP).setChecked(desktopMode);
         pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override
             public boolean onMenuItemClick(MenuItem item) {
@@ -170,12 +187,28 @@ public class WebActivity extends Activity {
                         } catch (Exception ignored) {
                         }
                         return true;
+                    case WM_DESKTOP:
+                        desktopMode = !desktopMode;
+                        applyDesktopMode();
+                        return true;
                     default:
                         return false;
                 }
             }
         });
         pm.show();
+    }
+
+    // 切换桌面/手机模式：换 UA 后重载，让网页按桌面/手机身份重新渲染
+    // （WebView 已开 UseWideViewPort + LoadWithOverviewMode，桌面版会自动缩放到视口）
+    private void applyDesktopMode() {
+        WebSettings s = web.getSettings();
+        if (desktopMode) {
+            s.setUserAgentString(DESKTOP_UA);
+        } else {
+            s.setUserAgentString(defaultUa.length() > 0 ? defaultUa : DESKTOP_UA);
+        }
+        web.reload();
     }
 
     @Override
