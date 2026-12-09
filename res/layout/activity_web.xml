@@ -59,16 +59,9 @@
         android:progressTint="@color/accent"
         android:progressBackgroundTint="@color/surface2"/>
 
-    <HorizontalScrollView
+    <WebView
+        android:id="@+id/webView"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:fillViewport="true"
-        android:scrollbars="none">
-
-        <WebView
-            android:id="@+id/webView"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"/>
-    </HorizontalScrollView>
+        android:layout_weight="1"/>
 </LinearLayout>

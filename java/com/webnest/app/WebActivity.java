@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
@@ -115,19 +116,6 @@ public class WebActivity extends Activity {
                 }
                 return true;
             }
-
-            @Override
-            public void onPageFinished(WebView view, String pageUrl) {
-                super.onPageFinished(view, pageUrl);
-                if (desktopMode) {
-                    // 覆盖页面自带的 device-width viewport，锁定桌面宽度
-                    view.evaluateJavascript(
-                            "(function(){var m=document.querySelector('meta[name=viewport]');"
-                            + "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}"
-                            + "m.setAttribute('content','width=" + DESKTOP_WIDTH_DP + ", initial-scale=1');})();",
-                            null);
-                }
-            }
         });
 
         web.setWebChromeClient(new WebChromeClient() {
@@ -215,38 +203,77 @@ public class WebActivity extends Activity {
         pm.show();
     }
 
-    // 切换桌面/手机模式：UA + 渲染宽度一起改，重载后 onPageFinished 覆盖 viewport 锁定桌面宽度
+    // 切换桌面/手机模式：桌面模式把 WebView 布局宽度锁到 1024dp 排版，
+    // 再整体等比缩小到屏幕宽 —— 等效于在手机上开一个 1024px 宽的桌面浏览器窗口
     private void applyDesktopMode() {
         WebSettings s = web.getSettings();
         if (desktopMode) {
             s.setUserAgentString(DESKTOP_UA);
-            // 关掉 overview 模式，避免页面被整体缩小塞进屏幕
-            s.setLoadWithOverviewMode(false);
-            setRenderWidth(web, dpToPx(DESKTOP_WIDTH_DP));
+            applyDesktopScale();
         } else {
             s.setUserAgentString(defaultUa.length() > 0 ? defaultUa : s.getUserAgentString());
-            s.setLoadWithOverviewMode(true);
-            setRenderWidth(web, null);
+            resetWebScale();
         }
         web.reload();
     }
 
-    private int dpToPx(int dp) {
-        return Math.round(dp * getResources().getDisplayMetrics().density);
+    // 以 1024dp 宽度排版，再把整个 WebView 缩放到屏幕可容纳的尺寸
+    private void applyDesktopScale() {
+        ViewGroup.LayoutParams lp = web.getLayoutParams();
+        if (lp == null) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int targetPx = Math.round(DESKTOP_WIDTH_DP * dm.density);
+        int visibleWidth = dm.widthPixels;
+        if (targetPx <= 0 || visibleWidth <= 0) return;
+        float scale = Math.min(1f, (float) visibleWidth / targetPx);
+        int visibleHeight = visibleHeightPx(dm);
+        lp.width = targetPx;
+        // 高度反向放大，缩放后正好铺满可视区域，竖向滚动交给 WebView 自己处理
+        lp.height = Math.round(visibleHeight / scale);
+        web.setPivotX(0f);
+        web.setPivotY(0f);
+        web.setScaleX(scale);
+        web.setScaleY(scale);
+        web.requestLayout();
     }
 
-    // 桌面模式把 WebView 渲染宽度锁到 1024dp（外层 HorizontalScrollView 可横向滚动）；
-    // 手机模式还原为跟随屏幕宽度
-    private void setRenderWidth(WebView view, Integer widthPx) {
-        ViewGroup.LayoutParams lp = view.getLayoutParams();
-        if (lp == null) return;
-        lp.width = (widthPx != null) ? widthPx : ViewGroup.LayoutParams.MATCH_PARENT;
-        view.requestLayout();
+    // 还原为跟随屏幕宽度的普通手机布局
+    private void resetWebScale() {
+        ViewGroup.LayoutParams lp = web.getLayoutParams();
+        if (lp != null) {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.height = 0; // 高度交给 layout_weight 分配
+        }
+        web.setPivotX(0f);
+        web.setPivotY(0f);
+        web.setScaleX(1f);
+        web.setScaleY(1f);
+        web.requestLayout();
+    }
+
+    // WebView 在当前屏幕上的可视高度（扣掉上方标题栏），避免依赖被放大后的 getHeight()
+    private int visibleHeightPx(DisplayMetrics dm) {
+        View parent = (View) web.getParent();
+        if (parent != null && parent.getHeight() > 0) {
+            int h = parent.getHeight() - web.getTop();
+            if (h > 0) return h;
+        }
+        return dm.heightPixels;
     }
 
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        // 转屏后屏幕宽度变化，桌面模式需要按新尺寸重算缩放
+        if (web != null && desktopMode) {
+            resetWebScale();
+            web.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (web != null && desktopMode) applyDesktopScale();
+                }
+            });
+        }
         if (!ThemeHelper.SYSTEM.equals(ThemeHelper.mode(this))) return;
         int night = newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK;
         if (night != lastNightMode) {
