@@ -20,16 +20,10 @@ import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.util.HashMap;
-import java.util.Map;
+import org.json.JSONTokener;
+
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.zip.GZIPInputStream;
 
 public class WebActivity extends Activity {
 
@@ -128,20 +122,6 @@ public class WebActivity extends Activity {
                 }
                 return true;
             }
-
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                // 桌面模式：取回主文档并把 viewport 改写成桌面宽度，其余请求照常放行
-                if (!desktopMode) return null;
-                if (!request.isForMainFrame()) return null;
-                if (!"GET".equalsIgnoreCase(request.getMethod())) return null;
-                Uri u = request.getUrl();
-                if (u == null) return null;
-                String scheme = u.getScheme();
-                if (scheme == null) return null;
-                if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return null;
-                return fetchDesktopHtml(u);
-            }
         });
 
         web.setWebChromeClient(new WebChromeClient() {
@@ -229,60 +209,36 @@ public class WebActivity extends Activity {
         pm.show();
     }
 
-    // 切换桌面/手机模式：桌面模式把 WebView 布局宽度锁到 1024dp（按桌面断点排版），
-    // 外层容器可横向拖动查看右侧内容；手机模式还原为跟随屏幕宽度
+    // 切换桌面/手机模式
     private void applyDesktopMode() {
         WebSettings s = web.getSettings();
         if (desktopMode) {
             s.setUserAgentString(DESKTOP_UA);
+            enterDesktopHtml();
         } else {
             s.setUserAgentString(defaultUa.length() > 0 ? defaultUa : s.getUserAgentString());
+            web.reload();
         }
-        web.reload();
     }
 
-    // 取回主文档并改写 viewport 为桌面宽度；失败时返回 null，交给 WebView 正常加载
-    private WebResourceResponse fetchDesktopHtml(Uri uri) {
-        HttpURLConnection conn = null;
-        try {
-            conn = (HttpURLConnection) new URL(uri.toString()).openConnection();
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(15000);
-            conn.setRequestProperty("User-Agent", DESKTOP_UA);
-            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
-            String cookie = CookieManager.getInstance().getCookie(uri.toString());
-            if (cookie != null && cookie.length() > 0) {
-                conn.setRequestProperty("Cookie", cookie);
+    // 桌面模式：取出当前已渲染的 DOM，改写 viewport 为 1024px 后按原地址重新载入。
+    // 不重新走网络，避免被服务器/云盾拦截；viewport 在解析阶段生效，媒体查询才会切到桌面断点。
+    private void enterDesktopHtml() {
+        web.evaluateJavascript("document.documentElement.outerHTML", value -> {
+            String html = null;
+            try {
+                Object v = new JSONTokener(value).nextValue();
+                if (v instanceof String) html = (String) v;
+            } catch (Exception ignored) {
             }
-            if (conn.getResponseCode() != 200) return null;
-
-            String contentType = conn.getContentType();
-            String charset = "utf-8";
-            if (contentType != null) {
-                Matcher cs = Pattern.compile("(?i)charset=([\\w-]+)").matcher(contentType);
-                if (cs.find()) charset = cs.group(1);
+            String base = web.getUrl();
+            if (base == null || base.length() == 0) base = url;
+            if (html == null || html.length() == 0 || base == null) {
+                web.reload();
+                return;
             }
-            InputStream in = conn.getInputStream();
-            if ("gzip".equalsIgnoreCase(conn.getContentEncoding())) {
-                in = new GZIPInputStream(in);
-            }
-            String html = new String(readAll(in), charset);
-            html = overrideViewport(html);
-
-            String mime = "text/html";
-            if (contentType != null) {
-                int semi = contentType.indexOf(';');
-                if (semi > 0) mime = contentType.substring(0, semi).trim();
-            }
-            Map<String, String> headers = new HashMap<>();
-            headers.put("Content-Type", mime + "; charset=" + charset);
-            return new WebResourceResponse(mime, charset, 200, "OK", headers,
-                    new ByteArrayInputStream(html.getBytes(charset)));
-        } catch (Exception e) {
-            return null;
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
+            web.loadDataWithBaseURL(base, overrideViewport(html), "text/html", "utf-8", base);
+        });
     }
 
     private static String overrideViewport(String html) {
@@ -292,17 +248,6 @@ public class WebActivity extends Activity {
         }
         return html.replaceFirst("(?i)<head[^>]*>",
                 "$0<meta name=\"viewport\" content=\"" + DESKTOP_VIEWPORT + "\">");
-    }
-
-    private static byte[] readAll(InputStream in) throws Exception {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) != -1) {
-            out.write(buf, 0, n);
-        }
-        in.close();
-        return out.toByteArray();
     }
 
     @Override
