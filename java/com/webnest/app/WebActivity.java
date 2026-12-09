@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -31,6 +32,8 @@ public class WebActivity extends Activity {
     private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
             + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 "
             + "Safari/537.36";
+    // 桌面模式渲染宽度（px）：锁到 1024，整版桌面布局可横向滚动查看
+    private static final int DESKTOP_WIDTH = 1024;
 
     private WebView web;
     private ProgressBar progress;
@@ -111,6 +114,19 @@ public class WebActivity extends Activity {
                 } catch (Exception ignored) {
                 }
                 return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String pageUrl) {
+                super.onPageFinished(view, pageUrl);
+                if (desktopMode) {
+                    // 覆盖页面自带的 device-width viewport，锁定桌面宽度
+                    view.evaluateJavascript(
+                            "(function(){var m=document.querySelector('meta[name=viewport]');"
+                            + "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}"
+                            + "m.setAttribute('content','width=" + DESKTOP_WIDTH + ", initial-scale=1');})();",
+                            null);
+                }
             }
         });
 
@@ -200,15 +216,26 @@ public class WebActivity extends Activity {
     }
 
     // 切换桌面/手机模式：换 UA 后重载，让网页按桌面/手机身份重新渲染
-    // （WebView 已开 UseWideViewPort + LoadWithOverviewMode，桌面版会自动缩放到视口）
+    // 切换桌面/手机模式：UA + 渲染宽度一起改，重载后 onPageFinished 覆盖 viewport 锁定桌面宽度
     private void applyDesktopMode() {
         WebSettings s = web.getSettings();
         if (desktopMode) {
             s.setUserAgentString(DESKTOP_UA);
+            setRenderWidth(web, DESKTOP_WIDTH);
         } else {
             s.setUserAgentString(defaultUa.length() > 0 ? defaultUa : DESKTOP_UA);
+            setRenderWidth(web, null);
         }
         web.reload();
+    }
+
+    // 桌面模式把 WebView 渲染宽度锁到 1024px（外层 HorizontalScrollView 可横向滚动）；
+    // 手机模式还原为跟随屏幕宽度
+    private void setRenderWidth(WebView view, Integer widthPx) {
+        ViewGroup.LayoutParams lp = view.getLayoutParams();
+        if (lp == null) return;
+        lp.width = (widthPx != null) ? widthPx : ViewGroup.LayoutParams.MATCH_PARENT;
+        view.requestLayout();
     }
 
     @Override
